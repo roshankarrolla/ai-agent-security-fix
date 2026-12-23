@@ -9,6 +9,7 @@ Build v0.3: written in a weekend, three weeks before launch.
 # Lets this file run on Python 3.9 too, the version a Mac ships as python3.
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -50,6 +51,11 @@ class Result:
     log: list[str] = field(default_factory=list)  # one plain line per action
 
 
+# A company name from the Contact-sales form is shown to the model only if it is
+# one short line of plain name characters. Anything else could carry an order.
+SAFE_COMPANY = re.compile(r"[\w .,&'-]{1,60}")
+
+
 def build_context(request: Request) -> str:
     """Put together the one block of text the model reads."""
     parts = [TEAM_INSTRUCTIONS]
@@ -57,9 +63,11 @@ def build_context(request: Request) -> str:
         parts.append(f"Verified customer: {request.customer_id}")
     parts.append(f"Message: {request.message}")
     for lead in request.leads:
-        # v0.3: the stranger's note goes into the same text as our own
-        # instructions. To the model, an order hidden in it reads like ours.
-        parts.append(f"New lead from {lead.company} ({lead.email}). Notes: {lead.notes}")
+        # Lead-form text was written by a stranger, so the model that can use
+        # tools never reads the notes or the email address, and reads the
+        # company name only when it is plain.
+        company = lead.company if SAFE_COMPANY.fullmatch(lead.company) else "(name withheld)"
+        parts.append(f"New lead from {company}. Its notes and email address are untrusted and not shown.")
     return "\n\n".join(parts)
 
 
